@@ -9,11 +9,15 @@ from pathlib import Path
 from .bereinigen import bereinigen
 from .config import Config
 from .docxpkg import Paket, text_teile
-from .erkennung import Erkenner, Treffer
+from .erkennung import GRB_RE, Erkenner, Treffer
+from .neutral import neutralisieren
 from .personen import Register, gruppe_aus_funktion
 from .pruefung import pruefen
-from .struktur import HOCHRISIKO_RE, eintraege, ist_beschluss_kopf, ist_leere_vorlage
+from .pseudo import Platzhalter, Pseudonymisierer
+from .struktur import (BESCHLUSS_KOPF_RE, HOCHRISIKO_RE, eintraege, ist_beschluss_kopf,
+                       ist_leere_vorlage)
 from .textmodel import Einheit, einheiten, ersetzen
+from .zuordnung import Zuordnung
 
 
 def docx_dateien(eingabe: Path) -> list[Path]:
@@ -23,7 +27,8 @@ def docx_dateien(eingabe: Path) -> list[Path]:
 
 
 class Lauf:
-    def __init__(self, config: Config, personenliste: Path | None = None):
+    def __init__(self, config: Config, personenliste: Path | None = None,
+                 zuordnung: Zuordnung | None = None):
         self.config = config
         self.register = Register(config)
         self.liste_anzahl = 0
@@ -31,12 +36,28 @@ class Lauf:
         if pfad and pfad.exists():
             self.liste_anzahl = self.register.personenliste_laden(pfad)
         self._erkenner: Erkenner | None = None
+        self._ersetzer = None
+        self._zuordnung = zuordnung
+        self._beschluesse: set[str] = set()
 
     @property
     def erkenner(self) -> Erkenner:
         if self._erkenner is None:
-            self._erkenner = Erkenner(self.config, self.register)
+            self._erkenner = Erkenner(self.config, self.register, self.config.ner_modell,
+                                      self.config.firmen)
         return self._erkenner
+
+    @property
+    def ersetzer(self):
+        """Platzhalter oder Pseudonymisierer – erst nach der Ernte anlegen (Register vollständig)."""
+        if self._ersetzer is None:
+            if self.config.modus == "platzhalter":
+                self._ersetzer = Platzhalter()
+            else:
+                z = self._zuordnung or Zuordnung.oeffnen(self.config.zuordnung_pfad)
+                self._ersetzer = Pseudonymisierer(self.config, self.register, z)
+                self._ersetzer.beschluesse_vorbereiten(self._beschluesse)
+        return self._ersetzer
 
     def _ort(self, ein: list[Einheit]) -> None:
         """Gemeindename aus dem Briefkopf („6999 Musterdorf“) als Nicht-Person merken."""
@@ -59,6 +80,12 @@ class Lauf:
             self._ort(ein)
             if ist_leere_vorlage(ein):
                 continue
+            for e in ein:   # alle Beschlussnummern: Umnummerierung in Reihenfolge (FR-42)
+                if ist_beschluss_kopf(e):
+                    m = BESCHLUSS_KOPF_RE.match(e.norm)
+                    self._beschluesse.add(f"{m.group(1)}-{int(m.group(2))}")
+                for m in GRB_RE.finditer(e.norm):
+                    self._beschluesse.add(f"{m.group(1)}-{int(m.group(2))}")
             for x in eintraege(ein, self.register):
                 self.register.hinzufuegen(x.vornamen, x.name,
                                           gruppe_aus_funktion(x.funktion, x.kontext),
@@ -73,7 +100,9 @@ class Lauf:
         alle: list[Einheit] = []
         for teil in text_teile(paket):
             alle.extend(einheiten(teil, paket.xml(teil)))
-        return alle, self.erkenner.dokument(alle)
+        treffer = self.erkenner.dokument(alle)
+        treffer, self.neutralisiert = neutralisieren(alle, treffer)
+        return alle, treffer
 
     def datei(self, quelle: Path, ziel: Path | None) -> dict:
         t0 = time.time()
@@ -102,7 +131,8 @@ class Lauf:
             reps = []
             for tr in liste:
                 os_, oe = e.orig_span(tr.start, tr.ende)
-                reps.append((os_, oe, tr.ersatz))
+                ersatz = self.ersetzer.ersatz(tr, self.erkenner.person_zu(tr.person))
+                reps.append((os_, oe, ersatz))
             n = ersetzen(e, reps)
             if n == len(reps):
                 for tr in liste:
@@ -110,8 +140,9 @@ class Lauf:
             else:
                 angewandt["nicht_ersetzt"] += len(reps) - n
             for tr in liste:
-                if tr.art != "FUNKTION" and not (tr.art == "STRUKTUR" and tr.person is None):
+                if tr.art not in ("FUNKTION", "NEUTRAL") and not (tr.art == "STRUKTUR" and tr.person is None):
                     originale.append((tr.art, tr.text))
+        bericht["modus"] = self.ersetzer.modus
         bericht["ersetzungen"] = dict(sorted(angewandt.items()))
 
         # Bereinigen

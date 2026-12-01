@@ -146,7 +146,22 @@ def personenliste_bauen(pfad: Path) -> Path:
 
 @pytest.fixture
 def config(tmp_path: Path) -> Config:
+    """Phase-1-Verhalten: Platzhalter, ohne NER und Firmen."""
     liste = personenliste_bauen(tmp_path / "privat" / "personen.xlsx")
     return Config(basis=tmp_path, personenliste=liste,
                   schluessel_pfad=tmp_path / "privat" / "schluessel.key",
-                  rollen_pfad=tmp_path / "privat" / "rollen.json")
+                  rollen_pfad=tmp_path / "privat" / "rollen.json",
+                  modus="platzhalter", ner_modell=None, firmen=False)
+
+
+@pytest.fixture
+def config_pseudo(tmp_path: Path) -> Config:
+    """Phase 2: Pseudonyme, Firmen; NER nur wenn das Modell installiert ist."""
+    from anonyminizer import ner
+    liste = personenliste_bauen(tmp_path / "privat" / "personen.xlsx")
+    modell = "de_core_news_lg" if ner.verfuegbar("de_core_news_lg") else None
+    return Config(basis=tmp_path, personenliste=liste,
+                  schluessel_pfad=tmp_path / "privat" / "schluessel.key",
+                  rollen_pfad=tmp_path / "privat" / "rollen.json",
+                  zuordnung_pfad=tmp_path / "privat" / "zuordnung.bin",
+                  modus="pseudonym", ner_modell=modell, firmen=True)

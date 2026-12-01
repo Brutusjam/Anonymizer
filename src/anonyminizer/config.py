@@ -18,6 +18,10 @@ class Config:
     bild_hinweis: str = "[Bild entfernt]"
     hinweis_in_kopfzeile: bool = False
     erlaubte_texte: list[str] = field(default_factory=list)
+    modus: str = "pseudonym"                    # pseudonym | platzhalter (E-04: Standard pseudonym)
+    ner_modell: str | None = "de_core_news_lg"  # None = ohne NER
+    firmen: bool = True                         # FR-47
+    zuordnung_pfad: Path | None = None
     _schluessel: bytes | None = None
 
     @classmethod
@@ -32,6 +36,7 @@ class Config:
         p = daten.get("pfade", {})
         t = daten.get("texte", {})
         e = daten.get("erlaubt", {})
+        a = daten.get("ablauf", {})
 
         def pf(name: str) -> Path | None:
             return (basis / p[name]).resolve() if p.get(name) else None
@@ -44,6 +49,10 @@ class Config:
             bild_hinweis=t.get("bild_hinweis", "[Bild entfernt]"),
             hinweis_in_kopfzeile=bool(t.get("hinweis_in_kopfzeile", False)),
             erlaubte_texte=list(e.get("texte", [])),
+            modus=a.get("modus", "pseudonym"),
+            ner_modell=a.get("ner_modell", "de_core_news_lg") or None,
+            firmen=bool(a.get("firmen", True)),
+            zuordnung_pfad=pf("zuordnung"),
         )
 
     @property

@@ -65,3 +65,47 @@ Leiter
 Leiterin
 AG
 GmbH
+# Kantone (nie Personen)
+Aargau
+Appenzell
+Basel
+Bern
+Freiburg
+Fribourg
+Genf
+Glarus
+Graubünden
+Jura
+Luzern
+Neuenburg
+Nidwalden
+Obwalden
+Schaffhausen
+Schwyz
+Solothurn
+St. Gallen
+Tessin
+Thurgau
+Uri
+Waadt
+Wallis
+Zug
+Zürich
+# Präfixe von Namen und häufige Satzanfänge (allein nie ein Name)
+Auf
+Zum
+Zur
+Im
+Am
+In
+Ab
+Von
+Bei
+Mit
+Für
+Nach
+Der
+Die
+Das
+Dem
+Den
