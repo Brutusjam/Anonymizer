@@ -1,0 +1,20 @@
+# Konfiguration anonyminizer (Phase 1)
+# Pfade relativ zu dieser Datei.
+
+[pfade]
+# Excel-Liste der Räte, Kommissionen und Verwaltung (Echtdaten, nicht im Repository)
+personenliste = "data/private/personen.xlsx"
+# Geheimer Schlüssel für stabile Platzhalter-IDs; wird beim ersten Lauf erzeugt
+schluessel = "data/private/schluessel.key"
+# Zuordnung Person -> Rollen-Code (nur Hashes, keine Klarnamen)
+rollen = "data/private/rollen.json"
+
+[texte]
+bild_hinweis = "[Bild entfernt]"
+# Briefkopf-Logo in Kopf-/Fusszeilen ohne Hinweis entfernen (FR-57)
+hinweis_in_kopfzeile = false
+
+[erlaubt]
+# Werte, die nie ersetzt werden (z. B. öffentliche Adressen/Telefonnummern der Gemeinde).
+# Absätze mit der Formatvorlage "Briefkopf" bleiben ohnehin unverändert.
+texte = []

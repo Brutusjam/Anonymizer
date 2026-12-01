@@ -1,0 +1,160 @@
+"""Ablauf: Ernten -> Erkennen -> Ersetzen -> Bereinigen -> Prüfen -> Schreiben."""
+from __future__ import annotations
+
+import re
+import time
+from collections import Counter
+from pathlib import Path
+
+from .bereinigen import bereinigen
+from .config import Config
+from .docxpkg import Paket, text_teile
+from .erkennung import Erkenner, Treffer
+from .personen import Register, gruppe_aus_funktion
+from .pruefung import pruefen
+from .struktur import HOCHRISIKO_RE, eintraege, ist_beschluss_kopf, ist_leere_vorlage
+from .textmodel import Einheit, einheiten, ersetzen
+
+
+def docx_dateien(eingabe: Path) -> list[Path]:
+    if eingabe.is_file():
+        return [eingabe]
+    return sorted(p for p in eingabe.rglob("*.docx") if not p.name.startswith("~$"))
+
+
+class Lauf:
+    def __init__(self, config: Config, personenliste: Path | None = None):
+        self.config = config
+        self.register = Register(config)
+        self.liste_anzahl = 0
+        pfad = personenliste or config.personenliste
+        if pfad and pfad.exists():
+            self.liste_anzahl = self.register.personenliste_laden(pfad)
+        self._erkenner: Erkenner | None = None
+
+    @property
+    def erkenner(self) -> Erkenner:
+        if self._erkenner is None:
+            self._erkenner = Erkenner(self.config, self.register)
+        return self._erkenner
+
+    def _ort(self, ein: list[Einheit]) -> None:
+        """Gemeindename aus dem Briefkopf („6999 Musterdorf“) als Nicht-Person merken."""
+        for e in ein:
+            if e.stil.lower() == "briefkopf":
+                m = re.search(r"\b\d{4}\s+([A-ZÄÖÜ][\w\-]+)", e.norm)
+                if m:
+                    self.register.ort_hinzufuegen(m.group(1))
+
+    # ---- Korpus-Ernte --------------------------------------------------------
+    def ernten(self, dateien: list[Path]) -> int:
+        """Personen aus Präsenzlisten/Verteilern aller Protokolle ins Register übernehmen."""
+        vorher = len(self.register.personen)
+        for f in dateien:
+            try:
+                paket = Paket.oeffnen(f)
+            except Exception:
+                continue
+            ein = einheiten("word/document.xml", paket.xml("word/document.xml"))
+            self._ort(ein)
+            if ist_leere_vorlage(ein):
+                continue
+            for x in eintraege(ein, self.register):
+                self.register.hinzufuegen(x.vornamen, x.name,
+                                          gruppe_aus_funktion(x.funktion, x.kontext),
+                                          x.funktion, "protokoll",
+                                          stark=x.kontext in ("anwesend", "abwesend"))
+        self.register.rollen_vergeben()
+        self.register.rollen_speichern()
+        return len(self.register.personen) - vorher
+
+    # ---- Einzeldatei ---------------------------------------------------------
+    def analysieren(self, paket: Paket) -> tuple[list[Einheit], list[Treffer]]:
+        alle: list[Einheit] = []
+        for teil in text_teile(paket):
+            alle.extend(einheiten(teil, paket.xml(teil)))
+        return alle, self.erkenner.dokument(alle)
+
+    def datei(self, quelle: Path, ziel: Path | None) -> dict:
+        t0 = time.time()
+        bericht: dict = {"datei": quelle.name}
+        paket = Paket.oeffnen(quelle)
+        doc_ein = einheiten("word/document.xml", paket.xml("word/document.xml"))
+        self._ort(doc_ein)
+        if ist_leere_vorlage(doc_ein):
+            bericht["status"] = "leer"
+            bericht["hinweis"] = "übersprungen – leere Vorlage"
+            return bericht
+
+        alle, treffer = self.analysieren(paket)
+        bericht["hochrisiko_traktanden"] = _hochrisiko(doc_ein)
+
+        # Ersetzen
+        nach_einheit: dict[int, list[Treffer]] = {}
+        for tr in treffer:
+            nach_einheit.setdefault(id(tr.einheit), []).append(tr)
+        angewandt: Counter = Counter()
+        originale: list[tuple[str, str]] = []
+        for e in alle:
+            liste = nach_einheit.get(id(e), [])
+            if not liste:
+                continue
+            reps = []
+            for tr in liste:
+                os_, oe = e.orig_span(tr.start, tr.ende)
+                reps.append((os_, oe, tr.ersatz))
+            n = ersetzen(e, reps)
+            if n == len(reps):
+                for tr in liste:
+                    angewandt[tr.art] += 1
+            else:
+                angewandt["nicht_ersetzt"] += len(reps) - n
+            for tr in liste:
+                if tr.art != "FUNKTION" and not (tr.art == "STRUKTUR" and tr.person is None):
+                    originale.append((tr.art, tr.text))
+        bericht["ersetzungen"] = dict(sorted(angewandt.items()))
+
+        # Bereinigen
+        stat = bereinigen(paket, self.config.bild_hinweis, self.config.hinweis_in_kopfzeile)
+        bericht["bereinigung"] = dict(stat)
+
+        # Neu laden (prüft auch, dass das Ergebnis wohlgeformt ist) und Leak-Check
+        daten = paket.als_bytes()
+        erg = pruefen(Paket.aus_bytes(daten), originale, self.register)
+        bericht["pruefung"] = erg.als_dict()
+        bericht["status"] = "blockiert" if erg.blockiert else "ok"
+
+        if ziel is not None:
+            if erg.blockiert:
+                ziel = ziel.parent / "_blockiert" / ziel.name
+            ziel.parent.mkdir(parents=True, exist_ok=True)
+            ziel.write_bytes(daten)
+            bericht["ausgabe"] = str(ziel)
+        bericht["sekunden"] = round(time.time() - t0, 2)
+        return bericht
+
+    # ---- Nachprüfung bestehender Ausgaben (FR-61, FR-83) -----------------------
+    def verifizieren(self, datei: Path) -> dict:
+        paket = Paket.oeffnen(datei)
+        erg = pruefen(paket, [], self.register)
+        _, treffer = self.analysieren(paket)
+        rest = Counter(tr.art for tr in treffer if not tr.text.startswith("["))
+        return {"datei": datei.name, "pruefung": erg.als_dict(),
+                "resterkennung": dict(sorted(rest.items()))}
+
+
+def _hochrisiko(doc_ein: list[Einheit]) -> int:
+    n = 0
+    aktuell = False
+    for e in doc_ein:
+        if ist_beschluss_kopf(e):
+            aktuell = False
+            if HOCHRISIKO_RE.search(e.norm):
+                n += 1
+                aktuell = True
+            continue
+        if not aktuell and HOCHRISIKO_RE.search(e.norm) and re.search(r"\w", e.norm):
+            # Schlüsselwort im Text des laufenden Traktandums
+            n += 1
+            aktuell = True
+    return n

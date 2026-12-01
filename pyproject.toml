@@ -1,0 +1,29 @@
+[project]
+name = "anonyminizer"
+version = "0.1.0"
+description = "Lokale Anonymisierung von Gemeinderatsprotokollen (DOCX)"
+requires-python = ">=3.12"
+dependencies = [
+    "lxml>=5.2",
+    "openpyxl>=3.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+anonyminizer = "anonyminizer.cli:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+anonyminizer = ["data/*.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
