@@ -27,6 +27,42 @@ def docx_dateien(eingabe: Path) -> list[Path]:
     return sorted(p for p in eingabe.rglob("*.docx") if not p.name.startswith("~$"))
 
 
+def basis_pruefen(eingabe: Path, ausgabe: Path) -> Path:
+    """Basisordner der Eingabe; verhindert, dass Ausgaben Originale überschreiben."""
+    eingabe, ausgabe = eingabe.resolve(), ausgabe.resolve()
+    basis = eingabe if eingabe.is_dir() else eingabe.parent
+    if ausgabe == basis or basis in ausgabe.parents:
+        raise ValueError("Ausgabeordner darf nicht im Eingabeordner liegen.")
+    return basis
+
+
+def verarbeiten(lauf: "Lauf", dateien: list[Path], eingabe: Path, ausgabe: Path,
+                melden=None, abbrechen=None) -> list[dict]:
+    """Alle Dateien anonymisieren, Bericht schreiben. melden(i, n, bericht) nach jeder Datei."""
+    import json
+
+    basis = basis_pruefen(eingabe, ausgabe)
+    ausgabe = ausgabe.resolve()
+    berichte = []
+    for i, f in enumerate(dateien):
+        if abbrechen and abbrechen():
+            break
+        ziel = ausgabe / f.resolve().relative_to(basis)
+        if ziel.resolve() == f.resolve():
+            raise ValueError("Ausgabe würde Original überschreiben – abgebrochen.")
+        try:
+            b = lauf.datei(f, ziel)
+        except Exception as ex:  # eine defekte Datei soll den Lauf nicht stoppen
+            b = {"datei": f.name, "status": "fehler", "fehler": type(ex).__name__}
+        berichte.append(b)
+        if melden:
+            melden(i + 1, len(dateien), b)
+    ausgabe.mkdir(parents=True, exist_ok=True)
+    (ausgabe / "bericht.json").write_text(json.dumps(berichte, ensure_ascii=False, indent=1),
+                                          encoding="utf-8")
+    return berichte
+
+
 class Lauf:
     def __init__(self, config: Config, personenliste: Path | None = None,
                  zuordnung: Zuordnung | None = None):

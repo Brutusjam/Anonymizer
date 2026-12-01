@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 from .config import Config
-from .pipeline import Lauf, docx_dateien
+from .pipeline import Lauf, docx_dateien, verarbeiten
 from .zuordnung import ENV_PASSPHRASE, Zuordnung
 
 
@@ -163,27 +163,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     # run
-    eingabe = args.eingabe.resolve()
     ausgabe = args.ausgabe.resolve()
-    basis = eingabe if eingabe.is_dir() else eingabe.parent
-    if ausgabe == basis or basis in ausgabe.parents:
-        print("Ausgabeordner darf nicht im Eingabeordner liegen.", file=sys.stderr)
+    try:
+        berichte = verarbeiten(lauf, dateien, args.eingabe, ausgabe,
+                               lambda i, n, b: print(f"{b['status']:10} {b['datei']}"))
+    except ValueError as ex:
+        print(str(ex), file=sys.stderr)
         return 1
-    berichte = []
-    for f in dateien:
-        rel = f.resolve().relative_to(basis)
-        if (ausgabe / rel).resolve() == f.resolve():
-            print("Ausgabe würde Original überschreiben – abgebrochen.", file=sys.stderr)
-            return 1
-        try:
-            b = lauf.datei(f, ausgabe / rel)
-        except Exception as ex:  # eine defekte Datei soll den Lauf nicht stoppen
-            b = {"datei": f.name, "status": "fehler", "fehler": type(ex).__name__}
-        berichte.append(b)
-        print(f"{b['status']:10} {f.name}")
-    ausgabe.mkdir(parents=True, exist_ok=True)
-    (ausgabe / "bericht.json").write_text(json.dumps(berichte, ensure_ascii=False, indent=1),
-                                          encoding="utf-8")
     if lauf.ersetzer.abschliessen():
         print(f"Zuordnungstabelle verschlüsselt gespeichert: {config.zuordnung_pfad}")
     print(_zusammenfassung(berichte))

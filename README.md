@@ -14,7 +14,21 @@ uv pip install --python .venv "de_core_news_lg @ https://github.com/explosion/sp
 
 Die Personenliste (Excel: Räte/Kommissionen, Verwaltungspersonal) gehört nach `data/private/personen.xlsx`. Der ganze Ordner `data/private/` ist von Git ausgeschlossen. Er enthält auch den geheimen Schlüssel, die verschlüsselte Zuordnungstabelle und die Ausgaben.
 
-## Bedienen
+## Starten vom Desktop
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\desktop-verknuepfung.ps1
+```
+
+Das legt die Verknüpfung **Anonymizer** auf dem Desktop an. Sie öffnet ein Startfenster ohne Konsole:
+
+- Protokoll- und Ausgabeordner wählen (wird gemerkt)
+- Pseudonyme oder Platzhalter, Sprachmodell und Firmen ein- oder ausschalten
+- optional eine Passphrase für die Zuordnungstabelle (wird nicht gespeichert)
+- **Prüfoberfläche öffnen** startet die Review im Browser. Das Fenster offen lassen, solange Sie prüfen; Schliessen beendet die Prüfoberfläche.
+- **Alle anonymisieren** verarbeitet den ganzen Ordner mit Fortschrittsanzeige, **Abbrechen** stoppt nach der laufenden Datei.
+
+## Bedienen (Kommandozeile)
 
 ```powershell
 $env:ANONYMINIZER_PASSPHRASE = "eigene lange Passphrase"
