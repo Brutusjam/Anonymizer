@@ -77,6 +77,32 @@ class Zuordnung:
         self.geaendert = False
         return True
 
+    ARTEN_TEXT = {"person": "Person", "nachname": "Nachname", "vorname": "Vorname",
+                  "beschluss": "Beschlussnummer", "E-MAIL": "E-Mail", "TELEFON": "Telefon",
+                  "ADRESSE": "Adresse", "IBAN": "IBAN", "AHV": "AHV-Nr.", "PARZELLE": "Parzelle",
+                  "GEBURTSDATUM": "Geburtsdatum", "STERBEDATUM": "Sterbedatum",
+                  "ABSTIMMUNG": "Abstimmung", "FIRMA": "Firma"}
+
+    def zeilen(self, suche: str = "") -> list[tuple[str, str, str]]:
+        """Lesbare Zeilen (Art, Original, Ersatz) für die Ansicht, optional gefiltert."""
+        s = suche.strip().casefold()
+        out = []
+        for art, bereich in self.daten.items():
+            name = self.ARTEN_TEXT.get(art, art)
+            for original, pseudo in bereich.items():
+                if art == "person" and isinstance(pseudo, list):
+                    ersatz = " ".join(list(pseudo[0]) + [pseudo[1]])
+                    original = " ".join(w[:1].upper() + w[1:] for w in str(original).split())
+                elif art in ("nachname", "vorname"):
+                    ersatz = str(pseudo)
+                    original = " ".join(w[:1].upper() + w[1:] for w in str(original).split())
+                else:
+                    ersatz = str(pseudo)
+                if s and s not in f"{name} {original} {ersatz}".casefold():
+                    continue
+                out.append((name, str(original), ersatz))
+        return sorted(out, key=lambda z: (z[0], z[1].casefold()))
+
     def statistik(self) -> dict[str, int]:
         return {k: len(v) for k, v in sorted(self.daten.items())}
 

@@ -25,6 +25,7 @@ Das legt die Verknüpfung **Anonymizer** auf dem Desktop an. Sie öffnet ein Sta
 - Protokoll- und Ausgabeordner wählen (wird gemerkt)
 - Pseudonyme oder Platzhalter, Sprachmodell und Firmen ein- oder ausschalten
 - optional eine Passphrase für die Zuordnungstabelle (wird nicht gespeichert)
+- **Zuordnung anzeigen** zeigt die verschlüsselte Zuordnung Original → Ersatz mit Suchfeld (nur Ansicht, kein Export)
 - **Prüfoberfläche öffnen** startet die Review im Browser. Das Fenster offen lassen, solange Sie prüfen; Schliessen beendet die Prüfoberfläche.
 - **Alle anonymisieren** verarbeitet den ganzen Ordner mit Fortschrittsanzeige, **Abbrechen** stoppt nach der laufenden Datei.
 

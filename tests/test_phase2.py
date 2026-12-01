@@ -86,6 +86,18 @@ def test_zuordnung_verschluesselt(tmp_path):
     assert z.vernichten() and not pfad.exists()
 
 
+def test_zuordnung_zeilen_fuer_ansicht(tmp_path):
+    z = Zuordnung(tmp_path / "z.bin", "pw")
+    z.setzen("person", "anna muster", [["Lea"], "Brunner"])
+    z.setzen("beschluss", "2091-117", "2091-305")
+    z.setzen("E-MAIL", "p.probst@example.org", "kontakt.wyss@example.ch")
+    alle = z.zeilen()
+    assert ("Person", "Anna Muster", "Lea Brunner") in alle
+    assert ("Beschlussnummer", "2091-117", "2091-305") in alle
+    assert z.zeilen("brunner") == [("Person", "Anna Muster", "Lea Brunner")]
+    assert z.zeilen("gibtsnicht") == []
+
+
 def test_zuordnung_macht_pseudonyme_ueber_laeufe_stabil(config_pseudo, tmp_path):
     quelle = docx_bauen(tmp_path / "ein" / "s.docx")
     z1 = Zuordnung(config_pseudo.zuordnung_pfad, "pw")

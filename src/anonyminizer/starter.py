@@ -96,6 +96,7 @@ class Starter:
         self.k_stopp = ttk.Button(knoepfe, text="Abbrechen", command=self.stoppen, state="disabled")
         self.k_stopp.pack(side="left")
         ttk.Button(knoepfe, text="Ausgabe öffnen", command=self.ausgabe_oeffnen).pack(side="right")
+        ttk.Button(knoepfe, text="Zuordnung anzeigen", command=self.zuordnung_anzeigen).pack(side="right", padx=8)
 
         self.balken = ttk.Progressbar(rahmen, mode="determinate")
         self.balken.grid(row=4, column=0, columnspan=3, sticky="ew", **pad)
@@ -259,6 +260,29 @@ class Starter:
 
         self._im_hintergrund(arbeit)
 
+    def zuordnung_anzeigen(self) -> None:
+        """Verschlüsselte Zuordnungstabelle nur ansehen (kein Export)."""
+        from tkinter import simpledialog
+
+        from .zuordnung import Zuordnung
+
+        config = Config.laden(CONFIG_PFAD if CONFIG_PFAD.exists() else None)
+        pfad = config.zuordnung_pfad
+        if not pfad or not pfad.exists():
+            messagebox.showinfo("Anonymizer", "Es gibt noch keine Zuordnungstabelle.\n\n"
+                                "Sie entsteht, wenn Sie im Modus „Pseudonyme“ mit einer Passphrase anonymisieren.")
+            return
+        passphrase = self.pass_.get() or simpledialog.askstring(
+            "Zuordnung anzeigen", "Passphrase der Zuordnungstabelle:", show="•", parent=self.root)
+        if not passphrase:
+            return
+        try:
+            z = Zuordnung.oeffnen(pfad, passphrase)
+        except Exception:
+            messagebox.showerror("Anonymizer", "Die Passphrase ist falsch oder die Datei ist beschädigt.")
+            return
+        ZuordnungsFenster(self.root, z)
+
     def stoppen(self) -> None:
         self.abbruch = True
         self.status.set("Wird nach der aktuellen Datei abgebrochen …")
@@ -310,6 +334,58 @@ class Starter:
         except queue.Empty:
             pass
         self.root.after(150, self._abholen)
+
+
+class ZuordnungsFenster:
+    """Ansicht Original -> Ersatz mit Suche. Inhalt bleibt nur im Speicher und wird beim Schliessen verworfen."""
+
+    def __init__(self, eltern: tk.Tk, zuordnung):
+        self.z = zuordnung
+        self.w = tk.Toplevel(eltern)
+        self.w.title("Zuordnungstabelle – vertraulich")
+        self.w.geometry("760x520")
+        self.w.transient(eltern)
+        rahmen = ttk.Frame(self.w, padding=10)
+        rahmen.pack(fill="both", expand=True)
+
+        oben = ttk.Frame(rahmen)
+        oben.pack(fill="x")
+        ttk.Label(oben, text="Suchen:").pack(side="left")
+        self.suche = tk.StringVar()
+        feld = ttk.Entry(oben, textvariable=self.suche, width=40)
+        feld.pack(side="left", padx=6)
+        feld.focus_set()
+        self.anzahl = tk.StringVar()
+        ttk.Label(oben, textvariable=self.anzahl).pack(side="left", padx=10)
+
+        spalten = ("art", "original", "ersatz")
+        self.liste = ttk.Treeview(rahmen, columns=spalten, show="headings")
+        for s, titel, breite in (("art", "Art", 130), ("original", "Original", 300), ("ersatz", "Ersatz", 300)):
+            self.liste.heading(s, text=titel)
+            self.liste.column(s, width=breite, anchor="w")
+        rollen = ttk.Scrollbar(rahmen, orient="vertical", command=self.liste.yview)
+        self.liste.configure(yscrollcommand=rollen.set)
+        self.liste.pack(side="left", fill="both", expand=True, pady=(8, 0))
+        rollen.pack(side="right", fill="y", pady=(8, 0))
+
+        ttk.Label(self.w, text="Enthält Klartext der Originale. Nur am eigenen Bildschirm ansehen – "
+                               "es wird nichts gespeichert oder exportiert.", padding=(10, 4)).pack(anchor="w")
+        self.suche.trace_add("write", lambda *_: self.fuellen())
+        self.w.protocol("WM_DELETE_WINDOW", self.schliessen)
+        self.fuellen()
+
+    def fuellen(self) -> None:
+        self.liste.delete(*self.liste.get_children())
+        zeilen = self.z.zeilen(self.suche.get())
+        for z in zeilen[:5000]:
+            self.liste.insert("", "end", values=z)
+        gesamt = sum(len(v) for v in self.z.daten.values())
+        mehr = " (erste 5000)" if len(zeilen) > 5000 else ""
+        self.anzahl.set(f"{len(zeilen)} von {gesamt} Einträgen{mehr}")
+
+    def schliessen(self) -> None:
+        self.z.daten = {}
+        self.w.destroy()
 
 
 def main() -> None:
