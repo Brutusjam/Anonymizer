@@ -95,6 +95,9 @@ def _ist_personenkopf(teil: str, register: Register, naechster: str | None) -> b
         return False
     if register.ist_vorname(tokens[0]):
         return True
+    # Organisationsnamen („Musikschule Ort“, „Spitex Ort“) sind keine Personen
+    if any(ORG_ENDUNG_RE.search(t) for t in tokens):
+        return False
     # unbekannter Vorname: nur wenn eine echte Funktionsangabe folgt (nicht „Verein Ort, Kontaktperson“)
     if not naechster or re.search(r"[\d@]", naechster):
         return False
@@ -104,6 +107,12 @@ def _ist_personenkopf(teil: str, register: Register, naechster: str | None) -> b
         return False
     return bool(FUNKTION_HINWEIS_RE.search(n))
 
+
+ORG_ENDUNG_RE = re.compile(
+    r"(?i)(schule|gesellschaft|verein|kommission|verband|club|klub|chor|musik|zentrum|haus|amt|"
+    r"dienst|dienste|werk|werke|genossenschaft|stiftung|spitex|gruppe|komitee|pfadi|bühne|"
+    r"theater|festival|museum|bibliothek|ludothek|forum|netzwerk|kirche|pfarrei|korporation|"
+    r"gemeinde|direktion|departement|rat|behörde|büro|fest)$")
 
 FUNKTION_HINWEIS_RE = re.compile(
     r"(?i)(präsident|vorsteher|verwalter|schreiber|leiter|leitung|sachbearbeit|arbeiter|"

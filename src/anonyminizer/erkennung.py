@@ -14,10 +14,16 @@ from .textmodel import Einheit
 
 # Prioritäten bei Überlappung (höher gewinnt, bei Gleichstand der längere Treffer)
 PRIO = {
-    "STRUKTUR": 7, "E-MAIL": 6, "IBAN": 6, "AHV": 6, "TELEFON": 5,
-    "GEBURTSDATUM": 5, "STERBEDATUM": 5, "PERSON": 4, "BESCHLUSS": 4, "ADRESSE": 3,
+    "NEUTRAL": 9, "STRUKTUR": 7, "E-MAIL": 6, "IBAN": 6, "AHV": 6, "TELEFON": 5,
+    "GEBURTSDATUM": 5, "STERBEDATUM": 5, "PERSON": 4, "FIRMA": 4, "BESCHLUSS": 4, "ADRESSE": 3,
     "PARZELLE": 3, "ABSTIMMUNG": 3, "NACHNAME": 2, "FUNKTION": 2, "VORNAME": 1,
 }
+FIRMA_RE = re.compile(
+    r"(?P<f>(?:(?:[A-ZÄÖÜ][\w&.'\-]*|\+|&|und)\s+){1,5})(?P<r>AG|GmbH|SA|Sàrl|KLG)\b")
+FIRMA_ARTIKEL = {"die", "der", "das", "den", "dem", "des", "ein", "eine", "einer", "firma", "und",
+                 "an", "von", "bei", "mit", "durch", "für"}
+FIRMEN_ERLAUBT = re.compile(r"\b(SBB|Swisscom|Post|PostFinance|UBS|Raiffeisen|Kantonalbank|SRG|"
+                            r"Implenia|Migros|Coop|Swissgrid|Axpo|CKW|EWA)\b")
 
 NT = r"[A-ZÄÖÜ][a-zäöüéèàçâêîôûëïA-ZÄÖÜ'\-]*[a-zäöüéèàçA-ZÄÖÜ]"   # Namens-Token
 MONATE = r"(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)"
@@ -83,11 +89,16 @@ class Treffer:
         return PRIO.get(self.art, 0)
 
 
-PARTIKEL_RE = re.compile(r"^(von|van|de|di|da|del|della|le|la|zur|zum|vom|von der|van der|de la)\s+", re.I)
+PARTIKEL_RE = re.compile(
+    r"^(auf der|in der|von der|van der|de la|von|van|de|di|da|del|della|le|la|zur|zum|vom|am|im|ab)\s+",
+    re.I)
+# Nachname mit Präfix: „Auf der Halde“, „Zum Stein“, „von Bergen“, „In der Au“
+PARTIKEL_NAME = (r"(?:(?:[Aa]uf|[Ii]n|[Vv]on|[Vv]an)\s+(?:der|dem|den)\s+|"
+                 r"(?:[Vv]on|[Vv]an|[Zz]um|[Zz]ur|[Aa]m|[Ii]m|[Aa]b|[Dd]e|[Dd]i|[Dd]a)\s+)")
 
 
 def name_muster(name: str) -> str:
-    """Regex für einen Nachnamen: Partikel („von Matt“/„Von Matt“) beliebig geschrieben, Apostroph optional."""
+    """Regex für einen Nachnamen: Partikel („von Bergen“/„Von Bergen“) beliebig geschrieben, Apostroph optional."""
     m = PARTIKEL_RE.match(name)
     if m:
         partikel = r"\s+".join(re.escape(w) for w in m.group(1).split())
@@ -125,9 +136,13 @@ def iban_gueltig(iban: str) -> bool:
 
 
 class Erkenner:
-    def __init__(self, config: Config, register: Register):
+    def __init__(self, config: Config, register: Register, ner_modell: str | None = None,
+                 firmen: bool = False):
         self.config = config
         self.register = register
+        self.ner_modell = ner_modell
+        self.firmen = firmen
+        self.doc_personen: dict[str, Person] = {}
         self._nachnamen_re: re.Pattern | None = None
         self._vornamen_re: re.Pattern | None = None
         self.erlaubt = {norm_name(t) for t in config.erlaubte_texte}
@@ -151,7 +166,7 @@ class Erkenner:
         self._vornamen_re = re.compile(rf"\b(?:{vn_alt})\b")
         self._vn_name_re = re.compile(
             rf"\b(?=[A-ZÄÖÜ])(?P<v1>{vn_alt})(?:\s+(?P<v2>{vn_alt}))?"
-            rf"(?:\s+[A-ZÄÖÜ]\.)?\s+(?P<n>{NT})(?!\w)")
+            rf"(?:\s+[A-ZÄÖÜ]\.)?\s+(?P<n>{PARTIKEL_NAME}?{NT})(?!\w)")
 
     # ---- Hauptlauf ---------------------------------------------------------
     def dokument(self, einheiten: list[Einheit]) -> list[Treffer]:
@@ -166,14 +181,20 @@ class Erkenner:
             treffer.extend(self._eintrag_treffer(x, doc_personen))
         fkarte = funktions_karte(eintr)
 
-        # B: Muster
+        # B: Muster (und Firmen, FR-47)
         for e in aktiv:
             treffer.extend(self._muster_treffer(e))
+            if self.firmen:
+                treffer.extend(self._firmen(e))
 
         # C/D: vollständige Namen (bekannt und unbekannt)
         for e in aktiv:
             treffer.extend(self._vollnamen(e, doc_personen))
             treffer.extend(self._unbekannte(e, doc_personen))
+
+        # NER: Personen, die keine Regel kennt (FR-13)
+        if self.ner_modell:
+            treffer.extend(self._ner(aktiv, doc_personen))
 
         # C': Vollnamen der erst im Dokument gefundenen Personen (überall, auch weiter vorne)
         doc_re = self._doc_namen_re(doc_personen)
@@ -188,7 +209,76 @@ class Erkenner:
             treffer.extend(self._funktionen(e, fkarte, doc_personen))
 
         treffer.extend(self._nachziehen(aktiv, treffer))
+        self.doc_personen = doc_personen
         return self._aufloesen(treffer)
+
+    def person_zu(self, schluessel: str | None) -> Person | None:
+        if schluessel is None:
+            return None
+        return self.register.personen.get(schluessel) or self.doc_personen.get(schluessel)
+
+    # ---- NER -------------------------------------------------------------------
+    def _ner(self, einheiten: list[Einheit], doc: dict[str, Person]) -> list[Treffer]:
+        from . import ner
+
+        kandidaten = [e for e in einheiten if e.stil != "#feld" and len(e.norm.strip()) > 3]
+        spannen = ner.personen([e.norm for e in kandidaten], self.ner_modell)
+        out: list[Treffer] = []
+        reg = self.register
+        for e, liste in zip(kandidaten, spannen):
+            for s, en in liste:
+                text = e.norm[s:en]
+                m = re.match(r"(?:(?:Herrn?|Frau|Dr\.|Prof\.)\s+)+", text)
+                if m:
+                    s += m.end()
+                    text = e.norm[s:en]
+                text = text.rstrip(".,;: ")
+                en = s + len(text)
+                toks = text.split()
+                if not 1 <= len(toks) <= 4 or re.search(r"[\d@/()«»\"]", text):
+                    continue
+                namen = [t for t in toks if norm_name(t) not in ("von", "van", "de", "di", "da")]
+                if not namen or not all(re.fullmatch(NT, t) for t in namen):
+                    continue
+                if any(reg.ist_stopwort(t) or ORG_WOERTER.fullmatch(t) or FUNKTION_RE.fullmatch(t)
+                       or re.fullmatch(MONATE, t) for t in namen):
+                    continue
+                if len(namen) == 1:
+                    # Einzelwörter sind bei NER zu oft Nomen oder Orte („Uri“, „Personelles“);
+                    # Namen mit Anrede/Titel/Liste erkennen bereits die Regeln
+                    continue
+                vn, name = toks[:-1], toks[-1]
+                # mehrteilig nur mit bekanntem Vornamen oder bekanntem Nachnamen
+                if not (reg.ist_vorname(vn[0]) or self._kandidaten(name, doc)):
+                    continue
+                if len(toks) >= 3 and norm_name(toks[-2]) in ("von", "van", "de"):
+                    vn, name = toks[:-2], " ".join(toks[-2:])
+                p = reg.finden(vn, name) or doc.get(norm_name(" ".join(vn + [name])))
+                if p is None:
+                    p = Person(vn, name, "Person", set(), "ner")
+                doc.setdefault(p.schluessel, p)
+                out.append(Treffer(e, s, en, "PERSON", reg.platzhalter(p), p.schluessel))
+                out.extend(self._titel(e, s, p))
+        return out
+
+    # ---- Firmen (FR-47) --------------------------------------------------------
+    def _firmen(self, e: Einheit) -> list[Treffer]:
+        out = []
+        for m in FIRMA_RE.finditer(e.norm):
+            s = m.start("f")
+            toks = list(re.finditer(r"\S+", m.group("f")))
+            # führende Artikel/Präpositionen gehören nicht zum Firmennamen
+            while toks and norm_name(toks[0].group()) in FIRMA_ARTIKEL:
+                toks.pop(0)
+            if not toks:
+                continue
+            s = m.start("f") + toks[0].start()
+            text = e.norm[s:m.end()]
+            if FIRMEN_ERLAUBT.search(text):
+                continue
+            out.append(Treffer(e, s, m.end(), "FIRMA",
+                               f"[FIRMA_{self.config.kurz_id('firma:' + norm_name(text))}]"))
+        return out
 
     def _nachziehen(self, einheiten: list[Einheit], treffer: list[Treffer]) -> list[Treffer]:
         """Exakt gleiche Werte überall im Dokument ersetzen (z. B. Adresse ohne PLZ)."""

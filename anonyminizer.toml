@@ -8,6 +8,16 @@ personenliste = "data/private/personen.xlsx"
 schluessel = "data/private/schluessel.key"
 # Zuordnung Person -> Rollen-Code (nur Hashes, keine Klarnamen)
 rollen = "data/private/rollen.json"
+# Verschlüsselte Zuordnung Original -> Pseudonym (nur mit Passphrase in ANONYMINIZER_PASSPHRASE)
+zuordnung = "data/private/zuordnung.bin"
+
+[ablauf]
+# "pseudonym" (realistische Ersatzwerte, Standard gemäss E-04) oder "platzhalter" ([PERSON_…])
+modus = "pseudonym"
+# spaCy-Modell für die Personenerkennung; "" = ohne NER
+ner_modell = "de_core_news_lg"
+# Firmen mit Rechtsform (AG, GmbH, …) ersetzen (FR-47)
+firmen = true
 
 [texte]
 bild_hinweis = "[Bild entfernt]"

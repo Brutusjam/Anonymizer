@@ -144,9 +144,8 @@ def einheiten(teil: str, root: etree._Element) -> list[Einheit]:
     result: list[Einheit] = []
     idx = 0
     for p in root.iter(W_P):
-        # Absätze in mc:Fallback überspringen (Duplikate)
-        if any(a.tag == q("mc:Fallback") for a in p.iterancestors()):
-            continue
+        # Auch Absätze in mc:Fallback (Kopie von Textfeldern für alte Word-Versionen) –
+        # sonst bliebe dort der Originaltext stehen
         segs: list[Segment] = []
         _sammeln(p, segs, 0)
         stil_el = p.find(f"{q('w:pPr')}/{q('w:pStyle')}")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import socket
 import sys
 from collections import Counter
@@ -10,6 +11,7 @@ from pathlib import Path
 
 from .config import Config
 from .pipeline import Lauf, docx_dateien
+from .zuordnung import ENV_PASSPHRASE, Zuordnung
 
 
 def _netz_sperren() -> None:
@@ -34,6 +36,21 @@ def _zusammenfassung(berichte: list[dict]) -> str:
     return "\n".join(zeilen)
 
 
+def _zuordnung(config: Config, aktion: str) -> int:
+    pfad = config.zuordnung_pfad
+    if not pfad or not pfad.exists():
+        print("Keine Zuordnungstabelle vorhanden.")
+        return 0
+    if aktion == "vernichten":
+        Zuordnung(pfad, None).vernichten()
+        print("Zuordnungstabelle überschrieben und gelöscht – Pseudonyme sind nicht mehr zurückführbar.")
+        return 0
+    z = Zuordnung.oeffnen(pfad)
+    for art, n in z.statistik().items():
+        print(f"{art:14} {n}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     for strom in (sys.stdout, sys.stderr):
         try:
@@ -56,10 +73,38 @@ def main(argv: list[str] | None = None) -> int:
     p_ver = sub.add_parser("verify", help="bestehende Ausgaben prüfen (Leak-Check)")
     p_ver.add_argument("eingabe", type=Path)
 
+    for p in (p_run, p_scan):
+        p.add_argument("--modus", choices=["pseudonym", "platzhalter"],
+                       help="Ersatz: realistische Pseudonyme oder Platzhalter (Standard: Konfiguration)")
+        p.add_argument("--ohne-ner", action="store_true", help="Personenerkennung per spaCy abschalten")
+        p.add_argument("--ohne-firmen", action="store_true", help="Firmennamen nicht ersetzen")
+
+    p_zu = sub.add_parser("zuordnung", help="verschlüsselte Zuordnungstabelle anzeigen oder vernichten")
+    p_zu.add_argument("aktion", choices=["zeigen", "vernichten"])
+
     args = ap.parse_args(argv)
     _netz_sperren()
 
     config = Config.laden(args.config)
+    if getattr(args, "modus", None):
+        config.modus = args.modus
+    if getattr(args, "ohne_ner", False):
+        config.ner_modell = None
+    if getattr(args, "ohne_firmen", False):
+        config.firmen = False
+
+    if args.befehl == "zuordnung":
+        return _zuordnung(config, args.aktion)
+
+    if config.ner_modell:
+        from . import ner
+        if not ner.verfuegbar(config.ner_modell):
+            print(f"NER-Modell {config.ner_modell} nicht installiert – Lauf ohne NER.", file=sys.stderr)
+            config.ner_modell = None
+    if config.modus == "pseudonym" and not os.environ.get(ENV_PASSPHRASE):
+        print(f"Hinweis: {ENV_PASSPHRASE} nicht gesetzt – Zuordnungstabelle wird nicht gespeichert "
+              "(Pseudonyme bleiben dank Schlüssel trotzdem stabil).", file=sys.stderr)
+
     lauf = Lauf(config, args.personen)
     dateien = docx_dateien(args.eingabe)
     if not dateien:
@@ -107,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
     ausgabe.mkdir(parents=True, exist_ok=True)
     (ausgabe / "bericht.json").write_text(json.dumps(berichte, ensure_ascii=False, indent=1),
                                           encoding="utf-8")
+    if lauf.ersetzer.abschliessen():
+        print(f"Zuordnungstabelle verschlüsselt gespeichert: {config.zuordnung_pfad}")
     print(_zusammenfassung(berichte))
     print(f"Bericht: {ausgabe / 'bericht.json'}")
     return 2 if any(b["status"] in ("blockiert", "fehler") for b in berichte) else 0

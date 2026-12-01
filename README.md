@@ -2,60 +2,59 @@
 
 Lokale Anonymisierung von Gemeinderatsprotokollen (DOCX aus CMI Axioma). Läuft offline, Netzwerkzugriffe sind während der Verarbeitung gesperrt. Anforderungen: [docs/SRD.md](docs/SRD.md).
 
-**Stand: Phase 1 (MVP Kommandozeile, Platzhalter-Modus).**
+**Stand: Phase 2** – realistische Pseudonyme, Neutralisierung von Diskussionsbeiträgen, NER, Firmen, verschlüsselte Zuordnungstabelle.
 
 ## Einrichten
 
 ```powershell
 uv venv --python 3.14 .venv
-uv pip install --python .venv -e ".[dev]"
+uv pip install --python .venv -e ".[ner,dev]"
+uv pip install --python .venv "de_core_news_lg @ https://github.com/explosion/spacy-models/releases/download/de_core_news_lg-3.8.0/de_core_news_lg-3.8.0-py3-none-any.whl"
 ```
 
-Die Personenliste (Excel: Räte/Kommissionen, Verwaltungspersonal) gehört nach `data/private/personen.xlsx`. Der ganze Ordner `data/private/` ist von Git ausgeschlossen und enthält auch den geheimen Schlüssel für die Platzhalter-IDs sowie die Ausgaben.
+Die Personenliste (Excel: Räte/Kommissionen, Verwaltungspersonal) gehört nach `data/private/personen.xlsx`. Der ganze Ordner `data/private/` ist von Git ausgeschlossen. Er enthält auch den geheimen Schlüssel, die verschlüsselte Zuordnungstabelle und die Ausgaben.
 
 ## Bedienen
 
 ```powershell
+$env:ANONYMINIZER_PASSPHRASE = "eigene lange Passphrase"
 .venv\Scripts\python -m anonyminizer run D:\Proto -o data\private\ausgabe
 ```
 
-```powershell
-.venv\Scripts\python -m anonyminizer scan D:\Proto\2024
-```
+| Befehl | Zweck |
+|---|---|
+| `run EINGABE -o AUSGABE` | anonymisiert eine Datei oder einen Ordner (rekursiv), schreibt `bericht.json` ohne Klartext; Dateien mit Leak landen in `_blockiert/` |
+| `scan EINGABE` | nur erkennen und zählen |
+| `verify AUSGABE` | Ausgaben erneut gegen die Personenliste prüfen |
+| `zuordnung zeigen` / `zuordnung vernichten` | verschlüsselte Zuordnungstabelle: Anzahl je Art anzeigen bzw. überschreiben und löschen (danach nicht mehr re-identifizierbar) |
 
-```powershell
-.venv\Scripts\python -m anonyminizer verify data\private\ausgabe
-```
+Optionen für `run`/`scan`: `--modus pseudonym|platzhalter`, `--ohne-ner`, `--ohne-firmen`. Standard steht in `anonyminizer.toml`.
 
-- `run` – anonymisiert eine Datei oder einen Ordner (rekursiv) und schreibt `bericht.json` (ohne Klartextdaten). Dateien, die den Leak-Check nicht bestehen, landen in `_blockiert/`.
-- `scan` – nur erkennen und zählen, keine Ausgabe.
-- `verify` – prüft bestehende Ausgaben erneut gegen die Personenliste.
-
-Exit-Code `2`, wenn eine Datei blockiert oder fehlerhaft ist.
+**Ohne Passphrase** wird keine Zuordnungstabelle gespeichert. Die Pseudonyme bleiben trotzdem stabil, weil sie aus dem geheimen Schlüssel abgeleitet werden. Neue Beschlussnummern werden bei späteren Läufen aber ohne Tabelle nicht lückenlos in die bestehende Reihenfolge eingefügt.
 
 ## Was ersetzt wird
 
-| Angabe | Ersatz |
-|---|---|
-| Personen (Liste, Präsenzliste, Verteiler, Text, Erbenlisten, „R. Muster“, Vorname allein) | `[PERSON_3FA1C2]` – pro Person immer gleich |
-| Funktionen (E-06) | `Ratsmitglied A`, `Verwaltung B`, `Kommissionsmitglied C`, `Person D` |
-| Beschlussnummern, GRB-Verweise | `[BESCHLUSS_7F3A2C]` – Verweise bleiben konsistent |
-| Abstimmungsresultate | `[ABSTIMMUNG]` |
-| private Adressen, Telefon, E-Mail, IBAN, AHV-Nr. | `[ADRESSE]`, `[TELEFON]`, … |
-| Geburts-/Sterbedaten, Ledignamen, Parzellen | `[GEBURTSDATUM]`, `[NAME]`, `[PARZELLE]`, … |
-| Bilder (E-01) | entfernt, Hinweis `[Bild entfernt]`; Logo in Kopfzeile ohne Hinweis |
-| Metadaten | Autor, Titel, Dokumentvariablen, Kommentare, Änderungsverfolgung, Signaturen, Miniaturbild, mailto-Links |
+| Angabe | Modus `pseudonym` (Standard) | Modus `platzhalter` |
+|---|---|---|
+| Personen | „Lea Brunner“ – Geschlecht und Doppelnamen bleiben, gleicher Original-Nachname ergibt gleichen Pseudo-Nachnamen (Familien bleiben erkennbar) | `[PERSON_3FA1C2]` |
+| Funktionen (E-06) | `Ratsmitglied A`, `Verwaltung B`, `Kommissionsmitglied C`, `Person D` | gleich |
+| Diskussionsbeiträge (E-02) | „Es wird erläutert, dass …“, „Es wird das Geschäft erläutert.“ | gleich |
+| Beschlussnummern | gleiches Jahr, neue Nummer, Reihenfolge und Verweise bleiben stimmig | `[BESCHLUSS_…]` |
+| Abstimmungen | plausibles anderes Verhältnis, gleiche Mehrheit | `[ABSTIMMUNG]` |
+| Adressen, Telefon, E-Mail, IBAN, AHV | fiktive, formatgleiche Werte (IBAN mit gültiger Prüfziffer, `example.ch`) | `[ADRESSE]` … |
+| Geburts-/Sterbedaten, Parzellen | verschobenes Datum bzw. andere Ziffern im gleichen Format | `[GEBURTSDATUM]` … |
+| Firmen mit Rechtsform (FR-47) | „Alpina Architekten AG“ (Branche und Rechtsform bleiben) | `[FIRMA_…]` |
+| Bilder (E-01) | entfernt, Hinweis `[Bild entfernt]` | gleich |
+| Metadaten | Autor, Titel, Dokumentvariablen, Kommentare, Änderungsverfolgung, Signaturen, Miniaturbild, mailto-Links | gleich |
 
-Unverändert bleiben (Entscheide E-05, E-11): Gemeinde- und Ortsnamen, Briefkopf, öffentliche Gebäude, Beträge, Buchhaltungskonten, Datumsangaben (ausser Geburts-/Sterbedaten), Firmen und Vereine.
+Unverändert bleiben (E-05, E-11): Gemeinde- und Ortsnamen, Briefkopf, öffentliche Gebäude, Beträge, Buchhaltungskonten, übrige Datumsangaben, grosse öffentliche Unternehmen (SBB, Post, …). Leere CMI-Vorlagen werden übersprungen (E-09).
 
-Leere CMI-Vorlagen (Zirkularverfahren ohne Inhalt) werden übersprungen (E-09).
+## Bekannte Grenzen
 
-## Bekannte Grenzen (Phase 1)
-
-- **Unbekannte Personen im Fliesstext** werden nur erkannt, wenn ein Muster greift: bekannter Vorname, Anrede, Initiale, Erbenliste oder Präsenzliste. Ein seltener Vorname allein ohne Nachnamen kann durchrutschen. NER folgt in Phase 2.
-- **Grammatik:** „Die Gemeindepräsidentin erläutert“ wird zu „Die Ratsmitglied A erläutert“. Die Neutralisierung der Diskussionsbeiträge (E-02) folgt in Phase 2.
-- **Firmen und Vereine** bleiben stehen (FR-47, Phase 2).
-- Der Leak-Check findet nur Werte, die erkannt wurden oder in der Personenliste stehen. Für eine Weitergabe ist die Durchsicht durch einen Menschen nötig (Review-Oberfläche, Phase 3).
+- **Erkennung:** NER und Regeln finden die meisten Personen, aber nicht garantiert alle. Vor einer Weitergabe ist eine Durchsicht durch einen Menschen nötig (Review-Oberfläche, Phase 3).
+- **Neutralisierung:** Nur eindeutige Sätze werden umgeschrieben. Bei Inversion oder Nebensätzen ohne „dass“ bleibt der Satz stehen und wird normal pseudonymisiert (FR-27).
+- **Grammatik:** Funktions-Codes sind sächlich („das Ratsmitglied“). Ein stehengebliebener Artikel („die Ratsmitglied A“) wird nicht angepasst.
+- **Vereine:** Vereine ohne Rechtsform-Kürzel bleiben stehen.
 
 ## Tests
 
