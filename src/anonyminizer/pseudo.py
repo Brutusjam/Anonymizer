@@ -51,7 +51,15 @@ class Platzhalter:
     """Phase-1-Verhalten: typisierte Platzhalter, keine Zuordnungstabelle."""
     modus = "platzhalter"
 
+    def __init__(self, register: Register | None = None):
+        self.register = register
+
     def ersatz(self, tr, person: Person | None) -> str:
+        # Person neu bestimmen (z. B. nach „zusammenführen“ in der Review)
+        if self.register and person is not None and (
+                tr.art in PERSONEN_ARTEN or (tr.art == "STRUKTUR" and tr.person is not None)) \
+                and tr.ersatz != "[NAME]":
+            return self.register.platzhalter(person)
         return tr.ersatz
 
     def beschluesse_vorbereiten(self, nummern: set[str]) -> None:

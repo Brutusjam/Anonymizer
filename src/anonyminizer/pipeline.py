@@ -9,6 +9,7 @@ from pathlib import Path
 from .bereinigen import bereinigen
 from .config import Config
 from .docxpkg import Paket, text_teile
+from .entscheidungen import Entscheidungen
 from .erkennung import GRB_RE, Erkenner, Treffer
 from .neutral import neutralisieren
 from .personen import Register, gruppe_aus_funktion
@@ -39,12 +40,14 @@ class Lauf:
         self._ersetzer = None
         self._zuordnung = zuordnung
         self._beschluesse: set[str] = set()
+        # Prüfentscheidungen aus der Review gelten auch für normale Läufe (FR-73)
+        self.entscheidungen = Entscheidungen(config.entscheidungen_pfad)
 
     @property
     def erkenner(self) -> Erkenner:
         if self._erkenner is None:
             self._erkenner = Erkenner(self.config, self.register, self.config.ner_modell,
-                                      self.config.firmen)
+                                      self.config.firmen, self.entscheidungen)
         return self._erkenner
 
     @property
@@ -52,7 +55,7 @@ class Lauf:
         """Platzhalter oder Pseudonymisierer – erst nach der Ernte anlegen (Register vollständig)."""
         if self._ersetzer is None:
             if self.config.modus == "platzhalter":
-                self._ersetzer = Platzhalter()
+                self._ersetzer = Platzhalter(self.register)
             else:
                 z = self._zuordnung or Zuordnung.oeffnen(self.config.zuordnung_pfad)
                 self._ersetzer = Pseudonymisierer(self.config, self.register, z)
@@ -96,11 +99,11 @@ class Lauf:
         return len(self.register.personen) - vorher
 
     # ---- Einzeldatei ---------------------------------------------------------
-    def analysieren(self, paket: Paket) -> tuple[list[Einheit], list[Treffer]]:
+    def analysieren(self, paket: Paket, name: str | None = None) -> tuple[list[Einheit], list[Treffer]]:
         alle: list[Einheit] = []
         for teil in text_teile(paket):
             alle.extend(einheiten(teil, paket.xml(teil)))
-        treffer = self.erkenner.dokument(alle)
+        treffer = self.erkenner.dokument(alle, name)
         treffer, self.neutralisiert = neutralisieren(alle, treffer)
         return alle, treffer
 
@@ -115,7 +118,7 @@ class Lauf:
             bericht["hinweis"] = "übersprungen – leere Vorlage"
             return bericht
 
-        alle, treffer = self.analysieren(paket)
+        alle, treffer = self.analysieren(paket, quelle.name)
         bericht["hochrisiko_traktanden"] = _hochrisiko(doc_ein)
 
         # Ersetzen

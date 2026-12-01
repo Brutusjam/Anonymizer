@@ -22,6 +22,7 @@ class Config:
     ner_modell: str | None = "de_core_news_lg"  # None = ohne NER
     firmen: bool = True                         # FR-47
     zuordnung_pfad: Path | None = None
+    entscheidungen_pfad: Path | None = None     # Prüfentscheidungen aus der Review (Phase 3)
     _schluessel: bytes | None = None
 
     @classmethod
@@ -53,6 +54,7 @@ class Config:
             ner_modell=a.get("ner_modell", "de_core_news_lg") or None,
             firmen=bool(a.get("firmen", True)),
             zuordnung_pfad=pf("zuordnung"),
+            entscheidungen_pfad=pf("entscheidungen"),
         )
 
     @property

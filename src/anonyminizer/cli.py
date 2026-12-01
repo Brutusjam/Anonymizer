@@ -51,6 +51,29 @@ def _zuordnung(config: Config, aktion: str) -> int:
     return 0
 
 
+def _review(lauf: Lauf, dateien: list[Path], args) -> int:
+    from .review import ReviewDienst, starten
+
+    eingabe, ausgabe = args.eingabe.resolve(), args.ausgabe.resolve()
+    basis = eingabe if eingabe.is_dir() else eingabe.parent
+    if ausgabe == basis or basis in ausgabe.parents:
+        print("Ausgabeordner darf nicht im Eingabeordner liegen.", file=sys.stderr)
+        return 1
+    dienst = ReviewDienst(lauf, [f.resolve() for f in dateien], basis, ausgabe)
+    server, url = starten(dienst, args.port, not args.kein_browser)
+    print("Prüfoberfläche läuft (nur auf diesem Rechner). Adresse inkl. Zugangsschlüssel:")
+    print(f"  {url}")
+    print("Beenden mit Ctrl+C.", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        lauf.ersetzer.abschliessen()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     for strom in (sys.stdout, sys.stderr):
         try:
@@ -73,7 +96,13 @@ def main(argv: list[str] | None = None) -> int:
     p_ver = sub.add_parser("verify", help="bestehende Ausgaben prüfen (Leak-Check)")
     p_ver.add_argument("eingabe", type=Path)
 
-    for p in (p_run, p_scan):
+    p_rev = sub.add_parser("review", help="Prüfoberfläche im Browser starten (nur auf diesem Rechner)")
+    p_rev.add_argument("eingabe", type=Path, help="DOCX-Datei oder Ordner")
+    p_rev.add_argument("-o", "--ausgabe", type=Path, required=True, help="Ausgabeordner für Freigaben")
+    p_rev.add_argument("--port", type=int, default=0, help="Port (Standard: zufällig)")
+    p_rev.add_argument("--kein-browser", action="store_true", help="Browser nicht automatisch öffnen")
+
+    for p in (p_run, p_scan, p_rev):
         p.add_argument("--modus", choices=["pseudonym", "platzhalter"],
                        help="Ersatz: realistische Pseudonyme oder Platzhalter (Standard: Konfiguration)")
         p.add_argument("--ohne-ner", action="store_true", help="Personenerkennung per spaCy abschalten")
@@ -120,6 +149,9 @@ def main(argv: list[str] | None = None) -> int:
 
     neu = lauf.ernten(dateien)
     print(f"Aus Präsenzlisten/Verteilern ergänzt: {neu} Personen")
+
+    if args.befehl == "review":
+        return _review(lauf, dateien, args)
 
     if args.befehl == "scan":
         berichte = []

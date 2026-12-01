@@ -402,7 +402,7 @@ Decision(entity_id|span_id, action[confirm|reject|merge|split], scope[doc|corpus
 | **0 – Grundlagen** | Projektgerüst, synthetische Testprotokolle, Goldstandard annotieren (10 Echtprotokolle, lokal) | Messbasis |
 | **1 – MVP CLI** ✅ | Ingest, Strukturregeln, Regex, Gazetteer, Platzhalter-Modus, Writer, Metadaten-Bereinigung, Bilder entfernen + Hinweis, Leak-Check, Bericht | `scan`/`run`/`verify` für DOCX – umgesetzt 01.12.2026, siehe README |
 | **2 – Pseudonymisierung** ✅ | NER, Entitätsauflösung, Neutralisierung Diskussionsbeiträge, Pseudodaten-Generator, Beschlussnummern-Mapping, Korpus-Konsistenz, verschlüsseltes Mapping, Firmen (FR-47) | realistische Ausgabe über ganze Jahrgänge – umgesetzt 01.12.2026 |
-| **3 – Review-UI** | Markierte Anzeige, Bestätigen/Korrigieren, Entitätsliste, Lernen | Freigabe-Workflow |
+| **3 – Review-UI** ✅ | Markierte Anzeige, Bestätigen/Korrigieren, Entitätsliste, Lernen | Freigabe-Workflow – umgesetzt 01.12.2026 (Befehl `review`) |
 | **4 – Ausbau** | LLM-Zweitprüfung, Ortsbezug ersetzen (optional), PDF/OCR, JSON-Export | erweitert |
 
 ---

@@ -10,6 +10,8 @@ schluessel = "data/private/schluessel.key"
 rollen = "data/private/rollen.json"
 # Verschlüsselte Zuordnung Original -> Pseudonym (nur mit Passphrase in ANONYMINIZER_PASSPHRASE)
 zuordnung = "data/private/zuordnung.bin"
+# Prüfentscheidungen aus der Review-Oberfläche (enthält Klartext, bleibt privat)
+entscheidungen = "data/private/entscheidungen.json"
 
 [ablauf]
 # "pseudonym" (realistische Ersatzwerte, Standard gemäss E-04) oder "platzhalter" ([PERSON_…])

@@ -79,6 +79,7 @@ class Treffer:
     art: str
     ersatz: str
     person: str | None = None   # Personenschlüssel (für Leak-Check)
+    quelle: str = ""            # "ner", "manuell", sonst Regel/Liste (für die Review)
 
     @property
     def text(self) -> str:
@@ -86,7 +87,7 @@ class Treffer:
 
     @property
     def prio(self) -> int:
-        return PRIO.get(self.art, 0)
+        return PRIO.get(self.art, 0) + (20 if self.quelle == "manuell" else 0)
 
 
 PARTIKEL_RE = re.compile(
@@ -137,12 +138,14 @@ def iban_gueltig(iban: str) -> bool:
 
 class Erkenner:
     def __init__(self, config: Config, register: Register, ner_modell: str | None = None,
-                 firmen: bool = False):
+                 firmen: bool = False, entscheidungen=None):
         self.config = config
         self.register = register
         self.ner_modell = ner_modell
         self.firmen = firmen
+        self.entscheidungen = entscheidungen
         self.doc_personen: dict[str, Person] = {}
+        self._dok: str | None = None
         self._nachnamen_re: re.Pattern | None = None
         self._vornamen_re: re.Pattern | None = None
         self.erlaubt = {norm_name(t) for t in config.erlaubte_texte}
@@ -169,8 +172,9 @@ class Erkenner:
             rf"(?:\s+[A-ZÄÖÜ]\.)?\s+(?P<n>{PARTIKEL_NAME}?{NT})(?!\w)")
 
     # ---- Hauptlauf ---------------------------------------------------------
-    def dokument(self, einheiten: list[Einheit]) -> list[Treffer]:
+    def dokument(self, einheiten: list[Einheit], name: str | None = None) -> list[Treffer]:
         self._muster()
+        self._dok = name
         treffer: list[Treffer] = []
         aktiv = [e for e in einheiten if e.stil.lower() != "briefkopf"]
 
@@ -208,6 +212,7 @@ class Erkenner:
             treffer.extend(self._vornamen_allein(e, doc_personen))
             treffer.extend(self._funktionen(e, fkarte, doc_personen))
 
+        treffer.extend(self._manuell(aktiv, doc_personen))
         treffer.extend(self._nachziehen(aktiv, treffer))
         self.doc_personen = doc_personen
         return self._aufloesen(treffer)
@@ -215,7 +220,38 @@ class Erkenner:
     def person_zu(self, schluessel: str | None) -> Person | None:
         if schluessel is None:
             return None
+        if self.entscheidungen is not None:
+            schluessel = self.entscheidungen.alias(schluessel)
         return self.register.personen.get(schluessel) or self.doc_personen.get(schluessel)
+
+    # ---- Manuelle Erfassung aus der Review (FR-71) -----------------------------
+    def _manuell(self, einheiten: list[Einheit], doc: dict[str, Person]) -> list[Treffer]:
+        if self.entscheidungen is None:
+            return []
+        out: list[Treffer] = []
+        for eintrag in self.entscheidungen.manuell(self._dok):
+            text, art = eintrag["text"], eintrag["art"]
+            if not text:
+                continue
+            rx = re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, text.split())) + r"(?!\w)")
+            p = None
+            if art == "PERSON":
+                toks = text.split()
+                vn, name = (toks[:-1], toks[-1]) if len(toks) > 1 else ([], toks[0])
+                p = self.register.finden(vn, name) if vn else None
+                p = p or doc.get(norm_name(text)) or Person(vn, name, "Person", set(), "manuell")
+                doc.setdefault(p.schluessel, p)
+            ersatz = {
+                "PERSON": self.register.platzhalter(p) if p else "[PERSON]",
+                "FIRMA": f"[FIRMA_{self.config.kurz_id('firma:' + norm_name(text))}]",
+                "ADRESSE": "[ADRESSE]",
+                "SONSTIGES": "[ENTFERNT]",
+            }[art]
+            for e in einheiten:
+                for m in rx.finditer(e.norm):
+                    out.append(Treffer(e, m.start(), m.end(), art, ersatz,
+                                       p.schluessel if p else None, "manuell"))
+        return out
 
     # ---- NER -------------------------------------------------------------------
     def _ner(self, einheiten: list[Einheit], doc: dict[str, Person]) -> list[Treffer]:
@@ -257,7 +293,7 @@ class Erkenner:
                 if p is None:
                     p = Person(vn, name, "Person", set(), "ner")
                 doc.setdefault(p.schluessel, p)
-                out.append(Treffer(e, s, en, "PERSON", reg.platzhalter(p), p.schluessel))
+                out.append(Treffer(e, s, en, "PERSON", reg.platzhalter(p), p.schluessel, "ner"))
                 out.extend(self._titel(e, s, p))
         return out
 
@@ -624,6 +660,7 @@ class Erkenner:
     # ---- Auflösen ------------------------------------------------------------
     def _aufloesen(self, treffer: list[Treffer]) -> list[Treffer]:
         nach_einheit: dict[int, list[Treffer]] = {}
+        abgelehnt = self.entscheidungen.abgelehnt(self._dok) if self.entscheidungen else set()
         for tr in treffer:
             if tr.ende <= tr.start:
                 continue
@@ -631,6 +668,8 @@ class Erkenner:
                 continue
             if norm_name(tr.text) in self.erlaubt:
                 continue
+            if tr.quelle != "manuell" and norm_name(tr.text) in abgelehnt:
+                continue   # in der Review als „keine schützenswerte Angabe“ markiert
             nach_einheit.setdefault(id(tr.einheit), []).append(tr)
         result: list[Treffer] = []
         for liste in nach_einheit.values():

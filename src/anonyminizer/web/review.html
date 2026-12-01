@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anonymizer Review</title>
+<style>
+:root {
+  --bg: #f6f5f2; --panel: #ffffff; --text: #1d1d1f; --muted: #6b6b70; --line: #e2e0da;
+  --akzent: #2f5d8a; --ok: #2e7d4f; --warn: #b26a00; --fehler: #b3261e;
+  --person: #ffe7a3; --funktion: #d8e8ff; --kontakt: #f6d5e8; --nummer: #dff2e1;
+  --firma: #e8ddff; --neutral: #e3e3e3; --manuell: #c9f0ff; --unsicher: #ffd0b8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17181a; --panel: #212226; --text: #ececee; --muted: #9a9aa2; --line: #34353b;
+    --akzent: #8ab4e8; --ok: #6fcf97; --warn: #f2b84b; --fehler: #f28b82;
+    --person: #6b5a1f; --funktion: #233c5c; --kontakt: #5a2a46; --nummer: #24452b;
+    --firma: #3f3263; --neutral: #3a3a3f; --manuell: #1c4a5a; --unsicher: #6a3520;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+header { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+header h1 { font-size: 16px; margin: 0 12px 0 0; }
+header .titel { font-weight: 600; flex: 1; min-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button, select { font: inherit; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); cursor: pointer; }
+button:hover { border-color: var(--akzent); }
+button.primaer { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+button:disabled { opacity: .5; cursor: default; }
+.layout { display: grid; grid-template-columns: 280px 1fr 340px; height: calc(100vh - 54px); }
+@media (max-width: 1000px) { .layout { grid-template-columns: 1fr; height: auto; } }
+aside, main, section.seite { overflow: auto; padding: 12px 16px; }
+aside { border-right: 1px solid var(--line); }
+section.seite { border-left: 1px solid var(--line); background: var(--panel); }
+.dok { padding: 6px 8px; border-radius: 6px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+.dok:hover { background: var(--panel); }
+.dok.aktiv { background: var(--panel); outline: 2px solid var(--akzent); }
+.dok .n { flex: 1; font-size: 13px; }
+.ordner { font-size: 12px; color: var(--muted); margin: 10px 0 4px; text-transform: uppercase; letter-spacing: .04em; }
+.st { font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.st.ok { color: var(--ok); border-color: var(--ok); }
+.st.blockiert, .st.fehler { color: var(--fehler); border-color: var(--fehler); }
+.st.veraltet { color: var(--warn); border-color: var(--warn); }
+main p { margin: 0 0 8px; white-space: pre-wrap; tab-size: 4; background: var(--panel); padding: 6px 10px; border-radius: 6px; border: 1px solid transparent; }
+main p.kopf { font-weight: 600; margin-top: 14px; }
+main .teil { font-size: 11px; color: var(--muted); }
+mark { border-radius: 3px; padding: 0 2px; cursor: pointer; color: inherit; }
+mark.PERSON, mark.STRUKTUR, mark.NACHNAME, mark.VORNAME { background: var(--person); }
+mark.FUNKTION { background: var(--funktion); }
+mark.E-MAIL, mark.TELEFON, mark.ADRESSE, mark.IBAN, mark.AHV { background: var(--kontakt); }
+mark.BESCHLUSS, mark.PARZELLE, mark.GEBURTSDATUM, mark.STERBEDATUM, mark.ABSTIMMUNG { background: var(--nummer); }
+mark.FIRMA { background: var(--firma); }
+mark.NEUTRAL, mark.SONSTIGES { background: var(--neutral); }
+mark.unsicher { outline: 2px dashed var(--warn); }
+mark.manuell { background: var(--manuell); }
+mark.gewaehlt { outline: 2px solid var(--akzent); }
+mark.geprueft { box-shadow: inset 0 -2px 0 var(--ok); }
+.tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+.tabs button.aktiv { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+.karte { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+.karte h3 { margin: 0 0 6px; font-size: 14px; }
+.zeile { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.klein { font-size: 12px; color: var(--muted); }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
+dt { color: var(--muted); } dd { margin: 0; word-break: break-word; }
+#werkzeug { position: absolute; display: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.15); z-index: 10; }
+#werkzeug .zeile { margin: 0; }
+#meldung { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px; display: none; z-index: 20; max-width: 90vw; }
+.fortschritt { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; width: 140px; }
+.fortschritt > div { height: 100%; background: var(--ok); }
+.legende { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; margin-bottom: 10px; }
+label.schalter { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; }
+.leer { color: var(--muted); padding: 40px 0; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Anonymizer Review</h1>
+  <span class="titel" id="titel">Dokument wählen</span>
+  <label class="schalter"><input type="checkbox" id="vorschau"> Vorschau</label>
+  <label class="schalter"><input type="checkbox" id="nurUnsicher"> nur unsichere</label>
+  <div class="fortschritt" title="geprüfte Treffer"><div id="balken" style="width:0"></div></div>
+  <span class="klein" id="zaehler"></span>
+  <button id="alleOk" disabled>Alle sichtbaren bestätigen</button>
+  <button class="primaer" id="freigeben" disabled>Freigeben</button>
+</header>
+<div class="layout">
+  <aside id="liste"></aside>
+  <main id="text"><div class="leer">Links ein Protokoll auswählen.<br>Text markieren, um eine übersehene Angabe zu erfassen.</div></main>
+  <section class="seite">
+    <div class="tabs">
+      <button data-tab="treffer" class="aktiv">Treffer</button>
+      <button data-tab="personen">Personen</button>
+      <button data-tab="entscheide">Entscheide</button>
+    </div>
+    <div id="tab-treffer"><p class="klein">Auf einen markierten Treffer klicken.</p></div>
+    <div id="tab-personen" hidden></div>
+    <div id="tab-entscheide" hidden></div>
+  </section>
+</div>
+<div id="werkzeug">
+  <div class="klein" style="margin-bottom:4px">Markierten Text erfassen als:</div>
+  <div class="zeile">
+    <button data-art="PERSON">Person</button><button data-art="FIRMA">Firma</button>
+    <button data-art="ADRESSE">Adresse</button><button data-art="SONSTIGES">Sonstiges</button>
+  </div>
+  <label class="schalter" style="margin-top:6px"><input type="checkbox" id="werkzeugAlle"> in allen Dokumenten</label>
+</div>
+<div id="meldung"></div>
+<script>
+"use strict";
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
+const NAMEN = {PERSON:"Person", STRUKTUR:"Präsenz/Verteiler", NACHNAME:"Nachname allein", VORNAME:"Vorname allein",
+  FUNKTION:"Funktion", "E-MAIL":"E-Mail", TELEFON:"Telefon", ADRESSE:"Adresse", IBAN:"IBAN", AHV:"AHV-Nr.",
+  BESCHLUSS:"Beschlussnummer", PARZELLE:"Parzelle", GEBURTSDATUM:"Geburtsdatum", STERBEDATUM:"Sterbedatum",
+  ABSTIMMUNG:"Abstimmung", FIRMA:"Firma", NEUTRAL:"Diskussionsbeitrag", SONSTIGES:"Sonstiges"};
+let dokumente = [], aktuell = null, daten = null, gewaehlt = null;
+
+async function api(pfad, body) {
+  const r = await fetch(pfad, {method: body ? "POST" : "GET",
+    headers: {"X-Token": TOKEN, "Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.fehler || r.status);
+  return j;
+}
+function meldung(text, ms = 3500) {
+  const m = document.getElementById("meldung"); m.textContent = text; m.style.display = "block";
+  clearTimeout(meldung.t); meldung.t = setTimeout(() => m.style.display = "none", ms);
+}
+function el(tag, attrs = {}, ...kinder) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null) e.setAttribute(k, v);
+  }
+  for (const k of kinder.flat()) if (k !== null && k !== undefined) e.append(k.nodeType ? k : document.createTextNode(k));
+  return e;
+}
+
+async function listeLaden() {
+  dokumente = await api("/api/dokumente");
+  const box = document.getElementById("liste"); box.replaceChildren();
+  let ordner = null;
+  for (const d of dokumente) {
+    if (d.ordner !== ordner) { ordner = d.ordner; box.append(el("div", {class: "ordner"}, ordner || "Dokumente")); }
+    const kurz = d.name.replace(/^Protokoll der /, "").replace(/ des Gemeinderates vom /, " · ").replace(/\.docx$/, "");
+    box.append(el("div", {class: "dok" + (aktuell === d.id ? " aktiv" : ""), onclick: () => oeffnen(d.id), title: d.name},
+      el("span", {class: "n"}, kurz), el("span", {class: "st " + d.status}, d.status)));
+  }
+}
+
+async function oeffnen(id) {
+  aktuell = id; gewaehlt = null;
+  document.getElementById("text").replaceChildren(el("div", {class: "leer"}, "Wird analysiert …"));
+  await listeLaden();
+  try { daten = await api("/api/dokument/" + id); } catch (e) { meldung("Fehler: " + e.message); return; }
+  document.getElementById("titel").textContent = daten.name;
+  document.getElementById("freigeben").disabled = daten.leer;
+  document.getElementById("alleOk").disabled = daten.leer;
+  zeichnen(); personenZeichnen(); entscheideZeichnen();
+  document.getElementById("tab-treffer").replaceChildren(el("p", {class: "klein"},
+    daten.leer ? "Leere Vorlage – wird übersprungen." : "Auf einen markierten Treffer klicken."));
+}
+
+function sichtbar(t) { return !document.getElementById("nurUnsicher").checked || t.stufe === "unsicher" || t.stufe === "mittel"; }
+
+function zeichnen() {
+  const box = document.getElementById("text"); box.replaceChildren();
+  if (daten.leer) { box.append(el("div", {class: "leer"}, "Leere Vorlage (Zirkularverfahren) – keine Inhalte.")); fortschritt(); return; }
+  const vorschau = document.getElementById("vorschau").checked;
+  let teil = null;
+  for (const a of daten.absaetze) {
+    if (a.teil !== teil) { teil = a.teil; if (teil !== "word/document.xml") box.append(el("div", {class: "teil"}, teil)); }
+    const p = el("p", {class: /^heading/i.test(a.stil) ? "kopf" : "", "data-i": a.i});
+    let pos = 0;
+    for (const t of a.treffer) {
+      if (t.s < pos) continue;
+      p.append(a.text.slice(pos, t.s));
+      const m = el("mark", {class: [t.art, t.stufe === "unsicher" ? "unsicher" : "", t.quelle === "manuell erfasst" ? "manuell" : "",
+        t.geprueft ? "geprueft" : "", gewaehlt && gewaehlt.k === t.k ? "gewaehlt" : ""].join(" "),
+        title: (NAMEN[t.art] || t.art) + " → " + t.ersatz, onclick: (ev) => { ev.stopPropagation(); waehlen(t); }},
+        vorschau ? t.ersatz : a.text.slice(t.s, t.e));
+      if (!sichtbar(t)) m.style.opacity = .35;
+      p.append(m); pos = t.e;
+    }
+    p.append(a.text.slice(pos));
+    box.append(p);
+  }
+  fortschritt();
+}
+
+function alleTreffer() { return daten && !daten.leer ? daten.absaetze.flatMap(a => a.treffer.map(t => ({...t, text: a.text.slice(t.s, t.e)}))) : []; }
+function fortschritt() {
+  const alle = alleTreffer(), ok = alle.filter(t => t.geprueft).length;
+  document.getElementById("balken").style.width = alle.length ? (100 * ok / alle.length) + "%" : "0";
+  const unsicher = alle.filter(t => !t.geprueft && (t.stufe === "unsicher" || t.stufe === "mittel")).length;
+  document.getElementById("zaehler").textContent = alle.length ? `${ok}/${alle.length} geprüft · ${unsicher} unsicher offen` : "";
+}
+
+function waehlen(t) {
+  const a = daten.absaetze.find(x => x.treffer.includes(t));
+  const text = a.text.slice(t.s, t.e);
+  gewaehlt = t; zeichnen(); tab("treffer");
+  const scope = el("input", {type: "checkbox", id: "scopeAlle"});
+  document.getElementById("tab-treffer").replaceChildren(
+    el("div", {class: "karte"},
+      el("h3", {}, NAMEN[t.art] || t.art),
+      el("dl", {}, el("dt", {}, "Original"), el("dd", {}, text), el("dt", {}, "Ersatz"), el("dd", {}, t.ersatz),
+        el("dt", {}, "Quelle"), el("dd", {}, t.quelle), el("dt", {}, "Sicherheit"), el("dd", {}, t.stufe)),
+      el("div", {class: "zeile"},
+        el("button", {class: "primaer", onclick: () => bestaetigen([t.k])}, t.geprueft ? "✓ geprüft" : "Bestätigen"),
+        el("button", {onclick: () => ablehnen(text, scope.checked)}, "Keine schützenswerte Angabe")),
+      el("label", {class: "schalter", style: "margin-top:8px"}, scope, "für alle Dokumente (sonst nur dieses)")),
+    el("p", {class: "klein"}, "„Keine schützenswerte Angabe“: dieser Wortlaut wird nicht mehr ersetzt. Gilt auch für spätere Läufe."));
+}
+
+async function bestaetigen(schluessel) {
+  await api("/api/bestaetigen", {dokument: daten.name, schluessel});
+  for (const a of daten.absaetze) for (const t of a.treffer) if (schluessel.includes(t.k)) t.geprueft = true;
+  zeichnen(); if (gewaehlt) waehlen(gewaehlt);
+}
+async function ablehnen(text, alle) {
+  if (alle && !confirm(`„${text}“ in allen Dokumenten nie mehr ersetzen?`)) return;
+  await api("/api/ablehnen", {text, dokument: daten.name, alle});
+  meldung(`„${text}“ wird nicht mehr ersetzt.`); await oeffnen(aktuell);
+}
+
+function personenZeichnen() {
+  const box = document.getElementById("tab-personen"); box.replaceChildren();
+  if (!daten.personen.length) { box.append(el("p", {class: "klein"}, "Keine Personen erkannt.")); return; }
+  box.append(el("p", {class: "klein"}, "Gleiche Person unter verschiedenen Schreibweisen? Zusammenführen – dann erhält sie überall dasselbe Pseudonym."));
+  for (const p of daten.personen) {
+    const auswahl = el("select", {}, el("option", {value: ""}, "zusammenführen mit …"),
+      daten.personen.filter(q => q.schluessel !== p.schluessel).map(q => el("option", {value: q.schluessel}, q.name)));
+    auswahl.addEventListener("change", async () => {
+      if (!auswahl.value) return;
+      const ziel = daten.personen.find(q => q.schluessel === auswahl.value);
+      if (!confirm(`„${p.name}“ und „${ziel.name}“ sind dieselbe Person?`)) { auswahl.value = ""; return; }
+      await api("/api/zusammenfuehren", {von: p.schluessel, nach: auswahl.value});
+      meldung("Zusammengeführt."); await oeffnen(aktuell); tab("personen");
+    });
+    box.append(el("div", {class: "karte"},
+      el("h3", {}, p.name, " ", el("span", {class: "klein"}, `(${p.anzahl}×)`)),
+      el("dl", {}, el("dt", {}, "Ersatz"), el("dd", {}, p.pseudo), p.rolle ? [el("dt", {}, "Rolle"), el("dd", {}, p.rolle)] : null,
+        el("dt", {}, "Formen"), el("dd", {}, p.varianten.join(" · "))),
+      el("div", {class: "zeile"}, auswahl,
+        p.aliase.map(a => el("button", {onclick: async () => { await api("/api/trennen", {von: a}); await oeffnen(aktuell); tab("personen"); }}, "Trennen: " + a)))));
+  }
+}
+
+async function entscheideZeichnen() {
+  const box = document.getElementById("tab-entscheide"); box.replaceChildren();
+  const e = await api("/api/entscheidungen");
+  const zeile = (x, art) => el("div", {class: "karte"},
+    el("dl", {}, el("dt", {}, art), el("dd", {}, x.text), el("dt", {}, "gilt für"), el("dd", {}, x.dokument || "alle Dokumente")),
+    el("div", {class: "zeile"}, el("button", {onclick: async () => { await api("/api/loeschen", {id: x.id}); await oeffnen(aktuell); tab("entscheide"); }}, "Rückgängig")));
+  if (!e.abgelehnt.length && !e.manuell.length) box.append(el("p", {class: "klein"}, "Noch keine Entscheide."));
+  e.manuell.forEach(x => box.append(zeile(x, "Erfasst als " + (NAMEN[x.art] || x.art))));
+  e.abgelehnt.forEach(x => box.append(zeile(x, "Nicht ersetzen")));
+}
+
+function tab(name) {
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("aktiv", b.dataset.tab === name));
+  for (const t of ["treffer", "personen", "entscheide"]) document.getElementById("tab-" + t).hidden = t !== name;
+}
+document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => tab(b.dataset.tab)));
+document.getElementById("vorschau").addEventListener("change", () => daten && zeichnen());
+document.getElementById("nurUnsicher").addEventListener("change", () => daten && zeichnen());
+document.getElementById("alleOk").addEventListener("click", () => {
+  const offen = alleTreffer().filter(t => !t.geprueft && sichtbar(t)).map(t => t.k);
+  if (offen.length && confirm(`${offen.length} sichtbare Treffer als geprüft markieren?`)) bestaetigen(offen);
+});
+document.getElementById("freigeben").addEventListener("click", async () => {
+  const offen = alleTreffer().filter(t => !t.geprueft && (t.stufe === "unsicher" || t.stufe === "mittel")).length;
+  if (offen && !confirm(`${offen} unsichere Treffer sind noch nicht geprüft. Trotzdem freigeben?`)) return;
+  const b = document.getElementById("freigeben"); b.disabled = true; b.textContent = "Prüfe …";
+  try {
+    const r = await api("/api/freigeben/" + aktuell);
+    if (r.status === "ok") meldung("Freigegeben – Leak-Check ohne Befund. Ausgabe geschrieben.", 5000);
+    else meldung(`Nicht freigegeben (${r.status}): ` + (r.pruefung ? r.pruefung.funde.filter(f => f.blockierend).map(f => `${f.kategorie} ${f.anzahl}× in ${f.teil}`).join(", ") : r.hinweis || ""), 9000);
+  } catch (e) { meldung("Fehler: " + e.message); }
+  b.disabled = false; b.textContent = "Freigeben"; listeLaden();
+});
+
+// Text markieren -> Werkzeugleiste zum manuellen Erfassen (FR-71)
+const werkzeug = document.getElementById("werkzeug");
+document.getElementById("text").addEventListener("mouseup", (ev) => {
+  const sel = window.getSelection(), text = sel.toString().trim();
+  if (!text || text.length < 2 || text.length > 120 || text.includes("\n") || document.getElementById("vorschau").checked) { werkzeug.style.display = "none"; return; }
+  werkzeug.dataset.text = text;
+  werkzeug.style.left = Math.min(ev.pageX, innerWidth - 300) + "px"; werkzeug.style.top = (ev.pageY + 12) + "px";
+  werkzeug.style.display = "block";
+});
+document.addEventListener("mousedown", (ev) => { if (!werkzeug.contains(ev.target)) werkzeug.style.display = "none"; });
+werkzeug.querySelectorAll("button").forEach(b => b.addEventListener("click", async () => {
+  const text = werkzeug.dataset.text, alle = document.getElementById("werkzeugAlle").checked;
+  werkzeug.style.display = "none";
+  await api("/api/hinzufuegen", {text, art: b.dataset.art, dokument: daten.name, alle});
+  meldung(`„${text}“ erfasst als ${NAMEN[b.dataset.art]}.`); await oeffnen(aktuell);
+}));
+
+listeLaden().catch(e => meldung("Keine Verbindung: " + e.message, 10000));
+</script>
+</body>
+</html>
